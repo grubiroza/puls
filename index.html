@@ -356,13 +356,14 @@ async function importHist(b64) {
     const doc = JSON.parse(txt);
     let n = 0;
     for (const r of doc.d) {
-      const [d, c, cd, cm, k, hu, hk, nw, bo, nb, fl, gv, bv, so, pa, es, pv, dst] = r;
+      const [d, c, cd, cm, k, hu, hk, nw, bo, nb, fl, gv, bv, so, pa, es, pv, dst, lb] = r;
       const e = { c, cd, cm, k: hk, h: hu, nw, bo, nb, f: fl || '', src: 'pc' };   // out = klonov hourly par (klikovi iz countries su kod starih dana druga mera)
       if (dst && dst.hours) e.dst = dst;                                           // [17] visak sata dana sa pomeranjem sata (racunar dstfix) -> isti brojevi kao racunar
       if (gv) { e.g = {}; doc.gk.forEach((key, i) => { if (gv[i]) e.g[key] = gv[i]; }); }
       if (bv) e.b = bv;
       if (so != null && pa != null) { e.so = so; e.pa = pa; if (es) e.se = 1; }   // organic / partneri kraj dana na klonovoj skali (se = procena, dan pre 23.7.2026)
       if (pv != null) e.pv = pv;                                                   // pregledi strana dana (izvor format 2, od 4.10.2026)
+      if (lb) e.lb = lb;                                                           // [18] slike u lightboxu galerije (tracker na racunaru, 24.11.2026) — izvor ih ne vidi
       const o = H[d];
       if (o && o.src !== 'pc' && !o.x) { e.q = o.q; e.r = o.r; e.mo = o.mo; if (!e.b) e.b = o.b; if (!e.g) e.g = o.g; }
       H[d] = e; n++;
@@ -601,6 +602,12 @@ const cum = (g, keys) => keys.reduce((s, k) => s + ((g && g[k]) || 0), 0);
 // pregledi posetilaca SVIH izvora ciji ulaz klon nije povezao -> izvor dobija srazmeran deo: strane x F, F = ukupno / (ukupno − interno).
 // Sa F po poseti po izvoru = GA4 (svi izvori osim direktnih 0,98–0,99); ukupno (L.pv) ostaje klonov broj; bez internih F = 1.
 const pvF = r => r && r.pv && r.pg && r.pg.self > 0 && r.pv > r.pg.self ? r.pv / (r.pv - r.pg.self) : 1;
+// 24.11.2026 (lightbox na galeriji, Raleov GO 12:49; isto kao racunar app.js pvLb): klik na slicicu vise ne ucitava picture stranu -> izvor (server)
+// te slike ne vidi (~50 % strana). STRANE = server + slike u lightboxu (tracker na racunaru; telefon do njega ne moze): zatvoren dan iz uvoza
+// istorije ([18] e.lb), danas ≈ server × odnos poslednjeg uvezenog dana sa lightboxom (isti odnos i za strane po izvoru). Bez uvoza posle
+// pustanja telefon za lightbox ne zna i pokazuje samo server.
+function lbK() { let d0 = null; for (const d in H) { const e = H[d]; if (e && e.lb > 0 && e.pv > 0 && (!d0 || d > d0)) d0 = d; } return d0 ? 1 + H[d0].lb / H[d0].pv : 1; }
+const pvDay = e => e && !e.x && e.pv != null ? e.pv + (e.lb || 0) : null;
 // dnevni zapis iz poslednjeg reda dana
 function summary(row, day, partial) {
   const d = detail(row), bots = row.g.bots || 0, direct = row.g.direct || 0, est = row.uv == null;
@@ -1500,7 +1507,7 @@ function renderSada({ L, on, cNow, cEst }) {
     (exC ? `<span class="pl dt" title="${dstTip(S.today)}">⏰ dan od ${dH} h · ${dH === 25 ? 'ponovljeni' : 'izgubljeni'} sat 02–03 ≈ ${exC >= 0 ? '+' : '−'}${N(Math.abs(exC))} · ocena i pilovi bez njega</span>` : '');
   const nb = L.u - (L.g.bots || 0);
   $('#cSub').innerHTML = [eY && !eY.x && eY.c ? `juče ukupno <b class="num">${N(eY.c)}</b>` : '', L.nw != null && nb > 0 ? `novi <b class="num">${P(100 * L.nw / nb, 0)}</b>` : '',
-    L.pv != null && nb > 0 ? `strane <b class="num">${K(L.pv)}</b> · <b class="num">${(L.pv / nb).toFixed(1).replace('.', ',')}</b> po poseti` : ''].filter(Boolean).join(' · ');   // pregledi strana (format 2)
+    L.pv != null && nb > 0 ? (() => { const kk = lbK(), pv = L.pv * kk; return `strane <b class="num">${kk > 1 ? '≈ ' : ''}${K(pv)}</b> · <b class="num">${(pv / nb).toFixed(1).replace('.', ',')}</b> po poseti`; })() : ''].filter(Boolean).join(' · ');   // pregledi strana (format 2); od 24.11.2026 + lightbox (≈ odnos iz uvoza)
   $('#cQ').textContent = cEst ? '≈ procena: server izvora je danas restartovan' : '';
   const AK = allKeys();
   const o515 = rX != null ? `ukupno sa nepovezanima <b class="num">${N(L.on)}</b>${L.on5 != null ? ` · 5 min <b class="num">${N(L.on5)}</b> · 15 min <b class="num">${N(L.on15)}</b>` : ''}`
@@ -1606,13 +1613,13 @@ function renderDan({ L, cNow, cEst }) {
   $('#btnHours').hidden = rows.length <= 6; $('#btnHours').textContent = S.allHours ? 'samo poslednjih 6 sati' : `svih ${rows.length} sati`;
   // kvalitet po izvoru
   const D = detail(L), q = D ? D.q : null;
-  const pK = pvF(L);
+  const pK = pvF(L), lK = lbK();
   const qrow = (cls, c, label, keys) => {
     const a = keys.reduce((s, k) => { const x = q[k]; if (x) for (let i = 0; i < 6; i++) s[i] += x[i]; return s; }, [0, 0, 0, 0, 0, 0]);
     const f = i => a[5] ? P(100 * a[i] / a[5], 0) : '—';
     // pregledi strana grupe x F (interni klikovi rasporedjeni srazmerno, pvF) / jedinstvene posete istog brojaca (format 2);
     // red „sve bez botova" = ukupno L.pv sa internim klikovima (isti broj kao zaglavlje i racunar; do 6.10 bez internih)
-    const pv = L.pg ? (cls === 'total' ? L.pv : cum(L.pg, keys) * pK) : null;
+    const pv = L.pg ? (cls === 'total' ? L.pv : cum(L.pg, keys) * pK) * lK : null;   // 24.11.2026: × lightbox (lbK)
     return `<tr class="${cls}"><td>${c ? sw(c) : ''}${esc(label)}</td><td class="num">${f(0)}</td><td class="num">${f(2)}</td><td class="num">${pv != null && a[5] ? (pv / a[5]).toFixed(1).replace('.', ',') : '—'}</td></tr>`;
   };
   $('#qBody').innerHTML = q ? tableRows().filter(r => r[0] !== 'bots').map(([key, label, cls, keys, c]) => qrow(cls, c, label, keys)).join('') + qrow('total', '', 'sve bez botova', allKeys().filter(k => k !== 'bots')) : '<tr><td colspan="4" class="mt">stiže sa sledećim redom</td></tr>';
@@ -1643,8 +1650,8 @@ function renderDani({ L, cNow, cEst }) {
   document.querySelectorAll('#dE button').forEach(b => b.classList.toggle('on', b.dataset.m === eng));
   // w: 0 posete, 1 referisane, 2 organic, 3 pretrazivac, 4 strane (pregledi strana iz izvora, format 2 — dani od 4.10.2026)
   const w = eng ? 3 : S.cmp === 'h' ? 1 : S.cmp === 's' ? 2 : S.cmp === 'pv' ? 4 : 0, name = eng ? ENG.find(x => x[0] === eng)[1] : ['posete', 'referisane', 'organic', '', 'strane'][w];
-  const mv = d => eng ? (H[d] && !H[d].x && H[d].g ? (H[d].g[eng] || null) : null) : w === 4 ? (H[d] && !H[d].x && H[d].pv != null ? H[d].pv : null) : endD(d, w);
-  const nowV = eng ? kcum(L.g, [eng]) : w === 4 ? L.pv : [cNow, kcum(L.g, refKeys()), kcum(L.g, SEARCH)][w], hd = histDays(S.rng), n = hd.length;
+  const mv = d => eng ? (H[d] && !H[d].x && H[d].g ? (H[d].g[eng] || null) : null) : w === 4 ? pvDay(H[d]) : endD(d, w);
+  const nowV = eng ? kcum(L.g, [eng]) : w === 4 ? (L.pv != null ? L.pv * lbK() : null) : [cNow, kcum(L.g, refKeys()), kcum(L.g, SEARCH)][w], hd = histDays(S.rng), n = hd.length;
   const engC = eng ? `var(--s-${eng})` : 'var(--gold)', col = e => /outage|partial/.test(e.f || '') ? 'var(--s-tail)' : engC;   // boja izvora (3.10)
   const lblEvery = n <= 14 ? 3 : n <= 30 ? 7 : n <= 90 ? 21 : 60;
   const trend = hd.map(x => w === 0 ? (x[1].h || x[1].c) : mv(x[0]));
@@ -1724,7 +1731,7 @@ function openSource(key) {
     <div class="proj">${pr ? `projekcija dana <b class="num">${N(pr)}</b>` : `<span class="dt">${projWhy(L.tsm)}</span>`}</div>
     ${st && st.level ? `<div class="sub">očekivano <b class="num">${N(st.level)}</b> ${statPill(st, key === 'direct' && dirBot(L, st))} <span class="dt">trend 14 dana × dan u nedelji</span></div>` : ''}
     <div class="sub">5 min <b class="num">${N(arrivals(keys, 5))}</b> · 30 min <b class="num">${N(arrivals(keys, 30))}</b></div>
-    ${L.pg && key !== 'bots' ? `<div class="sub">strane danas <b class="num">${pvF(L) > 1 ? '≈ ' : ''}${K(cum(L.pg, keys) * pvF(L))}</b>${cum(L.g, keys) ? ` · <b class="num">${(cum(L.pg, keys) * pvF(L) / cum(L.g, keys)).toFixed(1).replace('.', ',')}</b> po poseti` : ''}${L.og ? ` · online <b class="num">${N(cum(L.og, keys))}</b>` : ''}</div>` : ''}
+    ${L.pg && key !== 'bots' ? `<div class="sub">strane danas <b class="num">${pvF(L) > 1 || lbK() > 1 ? '≈ ' : ''}${K(cum(L.pg, keys) * pvF(L) * lbK())}</b>${cum(L.g, keys) ? ` · <b class="num">${(cum(L.pg, keys) * pvF(L) * lbK() / cum(L.g, keys)).toFixed(1).replace('.', ',')}</b> po poseti` : ''}${L.og ? ` · online <b class="num">${N(cum(L.og, keys))}</b>` : ''}</div>` : ''}
     <h3>Prema prethodnim danima</h3>
     <table><colgroup><col><col class="w108"><col class="w108"></colgroup><thead><tr><th>dan</th><th>isto doba</th><th>ceo dan</th></tr></thead><tbody>
       <tr class="lead"><td>${ck('t')}danas</td><td class="num"><span class="cv">${N(v)}</span></td><td class="num"><span class="cv">${pr ? N(pr) : '—'}</span></td></tr>${cmpTr}</tbody></table>
@@ -1747,7 +1754,7 @@ function openDay(d) {
     `<div class="row"><div class="mid num">${e.e ? '≈ ' : ''}${N(e.c)}</div>${today ? '' : pill(w && w.c ? e.c / w.c - 1 : null, .05)}</div>
     <div class="sub">${w && w.c ? `isti dan nedelju ranije <b class="num">${N(w.c)}</b>` : 'nema dana za poređenje nedelju ranije'}${(e.f || '') ? ` · oznaka: ${esc(e.f)}` : ''}${e.e ? ' · ≈ procena (server restartovan tog dana)' : ''}</div>
     ${pts.length > 1 ? '<h3>Tok dana</h3><div id="shDay"></div>' : ''}
-    <div class="kv" style="margin-top:12px">${kv('novi', e.nw != null && nb ? P(100 * e.nw / nb, 0) : '')}${kv('desktop / mobilni', e.cd != null && e.c ? `${P(100 * e.cd / e.c, 0)} / ${P(100 * e.cm / e.c, 0)}` : '')}${kv('Googlebot zahtevi', e.b && e.b['bot-googlebot'] != null ? N(e.b['bot-googlebot']) : '')}${kv('strane', e.pv != null ? K(e.pv) + (nb ? ' · ' + (e.pv / nb).toFixed(1).replace('.', ',') + '/pos.' : '') : '')}</div>
+    <div class="kv" style="margin-top:12px">${kv('novi', e.nw != null && nb ? P(100 * e.nw / nb, 0) : '')}${kv('desktop / mobilni', e.cd != null && e.c ? `${P(100 * e.cd / e.c, 0)} / ${P(100 * e.cm / e.c, 0)}` : '')}${kv('Googlebot zahtevi', e.b && e.b['bot-googlebot'] != null ? N(e.b['bot-googlebot']) : '')}${(() => { const pv = today ? (e.pv != null ? e.pv * lbK() : null) : pvDay(e); return kv('strane', pv != null ? (today && lbK() > 1 ? '≈ ' : '') + K(pv) + (nb ? ' · ' + (pv / nb).toFixed(1).replace('.', ',') + '/pos.' : '') : ''); })()}</div>
     ${rows ? `<h3>Izvori</h3><table><colgroup><col><col class="w56"><col class="w44"><col class="w62"></colgroup><thead><tr><th>izvor</th><th>posete</th><th>udeo</th><th>vs ned.</th></tr></thead><tbody>${rows}</tbody></table>${today ? '<div class="sub">vs ned. = do sada prema istom dobu dana pre 7 dana</div>' : ''}` : '<div class="sub">izvori po danu postoje za poslednjih ~90 dana</div>'}
     ${e.r && e.r.length ? `<h3>Najjači referenti</h3><table><colgroup><col><col class="w56"></colgroup><thead><tr><th>referer</th><th>posete</th></tr></thead><tbody>${e.r.map(x => `<tr><td>${esc(x[0])}</td><td class="num">${N(x[1])}</td></tr>`).join('')}</tbody></table>` : ''}`);
   fill('shDay', el => lineChart(el, [{ pts, color: 'var(--gold)', w: 2.2, fill: true }], { x0: 0, x1: 1440, y0: 0, grid: [360, 720, 1080], xl: t => String(t / 60).padStart(2, '0') + 'h', h: 110, top: K }));
