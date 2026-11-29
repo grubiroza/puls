@@ -394,7 +394,9 @@ const RULES_A = [['direct', /^unknown$/], ['bots', 'isbot'], ['bots', /^bot-/],
 const RULES_Z = [['trade', 'ispublic'], ['other', /./]];
 let RULES = [], EXTRA = [];     // EXTRA = sopstvene grupe iz podesavanja: [regex, kljuc, naziv]
 function buildRules() {
-  EXTRA = ((CFG && CFG.x) || []).map(x => ({ re: new RegExp(x[0]), key: x[1], label: x[2] }));
+  // 29.11.2026 (audit S12): podesavanje stize kroz link (#s=) -> kljuc grupe samo slova/cifre/_-, naziv kroz esc (ide u innerHTML na vise mesta)
+  EXTRA = ((CFG && CFG.x) || []).filter(x => Array.isArray(x) && /^[a-z0-9_-]{1,40}$/i.test(String(x[1])))
+    .map(x => ({ re: new RegExp(x[0]), key: String(x[1]), label: esc(String(x[2] ?? x[1])) }));
   RULES = RULES_A.concat(EXTRA.map(x => [x.key, x.re]), RULES_Z);
 }
 function groupOf(name, isbot, ispub) {
@@ -1220,7 +1222,7 @@ function kRem(m, bot) {
   let ks = at(m);
   // minut sa < 3 dana -> k NAJBLIZEG minuta na mrezi slotova (−10, +10, −20, +20 … min) koji ima 3 dana (racunar rem_ratio_k_near,
   // 8.10.2026): ujutru pre 10 h cisti dani sa tikovima su 1–2, pa bi k bio 1 do 10:05 i projekcija tu pala ~4 % bez razloga u saobracaju
-  for (let d = 1; d < 141 && ks.length < 3; d++) for (const mm of [m - 10 * d, m + 10 * d]) { if (mm < 35 || mm > 1435) continue; const k2 = at(mm); if (k2.length >= 3) { ks = k2; break; } }
+  for (let d = 1; d < 141 && ks.length < 3; d++) for (const mm of [m - 10 * d, m + 10 * d]) { if (mm < 35 || mm >= 1380) continue;   /* 29.11.2026 (audit N9): bez pozajmice iz 23:00+ (racunar K_LATE_MIN) */ const k2 = at(mm); if (k2.length >= 3) { ks = k2; break; } }
   RK.k = ck; RK.v = ks.length >= 3 ? median(ks) : 1;
   return RK.v;
 }
@@ -1596,16 +1598,17 @@ function renderDan({ L, cNow, cEst }) {
   renderOnDay(L);
   // po satu: prirast u satu (tekuci sat = do sada, poredi se sa istim delom sata)
   const hourC = (back, h, upto) => { const a = dayAt(back, 60 * h, w), b = dayAt(back, Math.min(60 * (h + 1), upto), w); return a == null || b == null ? null : Math.max(0, b - a); };
-  const curH = Math.floor(L.tsm / 60), rows = [], hrsT = [], hrsC = CMP.map(() => []);
+  // 29.11.2026 (audit N8): red 00:00 (format 2) = jucerasnji final, tsm 1440 -> bez toga lazan sat „24–25 (do sada)"; 1439 = ceo dan (kao racunar slotMin 1435)
+  const tm = Math.min(L.tsm, 1439), curH = Math.floor(tm / 60), rows = [], hrsT = [], hrsC = CMP.map(() => []);
   for (let h = 0; h < 24; h++) {
-    if (h < curH || (h === curH && L.tsm % 60 === 59)) { const t = hourC(0, h, 1440); if (t != null) hrsT.push([h + .5, t]); }
+    if (h < curH || (h === curH && tm % 60 === 59)) { const t = hourC(0, h, 1440); if (t != null) hrsT.push([h + .5, t]); }
     CMP.forEach(([back], j) => { const v = hourC(back, h, 1440); if (v != null) hrsC[j].push([h + .5, v]); });
   }
   lineChart($('#chHrs'), [2, 1, 0].map(j => Object.assign({ pts: hrsC[j] }, LINE[j])).concat([{ pts: hrsT, color: 'var(--gold)', w: 2.2 }]),
             { x0: 0, x1: 24, y0: 0, grid: [6, 12, 18], xl: t => String(t).padStart(2, '0') + 'h', h: 120, top: K });
   $('#hTitle').textContent = ['Posete po satu', 'Referisane po satu', 'Organic po satu'][w];
   for (let h = curH; h >= 0; h--) {
-    const part = h === curH && L.tsm % 60 !== 59, t = hourC(0, h, L.tsm);
+    const part = h === curH && tm % 60 !== 59, t = hourC(0, h, L.tsm);
     rows.push(`<tr${part ? ' class="lead"' : ''}><td>${String(h).padStart(2, '0')}–${String(h + 1).padStart(2, '0')}${part ? '<br><span class="dt">do sada</span>' : ''}</td><td class="num">${N(t)}</td>` +
       CMP.map(([back]) => { const v = hourC(back, h, part ? L.tsm : 1440); return `<td>${pill(t != null && v ? t / v - 1 : null, CMP_HOUR)}</td>`; }).join('') + '</tr>');
   }
