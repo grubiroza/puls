@@ -817,7 +817,8 @@ function refArrivals() {
 function pill(dev, thr = 0.10, warn = false) {   // warn (10.10.2026): ⚠ umesto strelice, boja ostaje (dan poredjenja je nosio bota); racunar delta(o.warn) isto
   if (dev == null || !isFinite(dev)) return '<span class="dl none">—</span>';
   const a = Math.abs(dev * 100), flat = a < 0.5, f = a < 10 ? 1 : 0;
-  return `<span class="dl ${flat ? 'flat' : dev > 0 ? 'up' : 'down'}${!flat && Math.abs(dev) >= thr ? ' strong' : ''}"><i>${warn ? '⚠' : flat ? '●' : dev > 0 ? '▲' : '▼'}</i>${flat ? '' : dev > 0 ? '+' : '−'}${a.toLocaleString('de-DE', { minimumFractionDigits: f, maximumFractionDigits: f })}%</span>`;
+  const n = a.toLocaleString('de-DE', { minimumFractionDigits: f, maximumFractionDigits: f }), sg = /[1-9]/.test(n) ? (dev > 0 ? '+' : '−') : '';   // 4.12.2026: i „●“ nosi znak (racunar delta isto)
+  return `<span class="dl ${flat ? 'flat' : dev > 0 ? 'up' : 'down'}${!flat && Math.abs(dev) >= thr ? ' strong' : ''}"><i>${warn ? '⚠' : flat ? '●' : dev > 0 ? '▲' : '▼'}</i>${sg}${n}%</span>`;
 }
 // ---- poredjenje dana: danas prema juce / pre 7 / pre 14 dana ----
 // which: 0 = posete, 1 = referisane (bez direktnih i botova), 2 = organic (svi pretrazivaci). Dan se cita iz binova telefona;
